@@ -40,7 +40,7 @@ Core:
 - `app_settings` — per-user key/value. Keys: `starting_balance` (legacy, superseded by accounts), `currency`, `inflation_rate`, `debt_extra`, `debt_strategy`, `home_layout`. Values are validated on write by `server/lib/settings.js`.
 - `goals` — a destination: `kind` (`savings` | `debt_payoff` | `net_worth`), `target_amount`, `start_amount` (the payoff baseline, captured at creation), optional `target_date`, and `account_id`/`bucket_id`/`debt_id` for what it tracks (`bucket_id` has no FK, so a deleted bucket reads as `untracked`). **Optional by design** — nothing else depends on a goal existing. A goal is reached only when the target is met **and held** to the end of the horizon.
 - `buckets` — money set aside inside an account: `account_id` (null = primary, `ON DELETE SET NULL`), `balance` (set aside today), `contribution` + `frequency` + `start_date`/`end_date` (same schedule semantics as an expense), optional `target_amount` cap. **Never moves cash** — `src/lib/buckets.ts` derives per-account *available* = projected balance − buckets, and flags (never caps) an account that can't cover them.
-- `scenarios` — name + full JSON `snapshot` of all data.
+- `scenarios` — name, optional `description`, and a full JSON `snapshot` of all data. Loading one (`POST /:id/restore`) first saves the current plan as a "Before loading …" scenario, so it's never a one-way door. Snapshot rows are raw SQLite (JSON columns are strings): the client runs them through `src/lib/scenario.parseSnapshot` before the engine touches them.
 
 Plaid cache (never exported, never part of a scenario):
 

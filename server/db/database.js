@@ -116,6 +116,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS scenarios (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
+    description TEXT,
     snapshot TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
@@ -207,6 +208,10 @@ for (const table of ['accounts', 'debts']) {
 }
 
 // --- Migration: goals gained a progress baseline after the table first shipped ---
+// A scenario can say what it is: "path 2: consolidate", not just a name.
+if (!db.prepare('PRAGMA table_info(scenarios)').all().some((c) => c.name === 'description')) {
+  db.exec('ALTER TABLE scenarios ADD COLUMN description TEXT');
+}
 if (!db.prepare('PRAGMA table_info(goals)').all().some((c) => c.name === 'start_amount')) {
   db.exec('ALTER TABLE goals ADD COLUMN start_amount REAL');
 }

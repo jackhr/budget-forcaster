@@ -335,6 +335,21 @@ describe('tenant isolation', () => {
     expect((await (await api('/scenarios', { cookie: bob })).json())).toEqual([]);
     expect((await api(`/scenarios/${id}/restore`, { method: 'POST', cookie: bob })).status).toBe(404);
     expect((await api(`/scenarios/${id}`, { method: 'DELETE', cookie: bob })).status).toBe(404);
+    expect((await api(`/scenarios/${id}`, { method: 'PUT', body: { name: 'Mine now' }, cookie: bob })).status).toBe(404);
+  });
+
+  it('describes a scenario, and saves the plan before loading one over it', async () => {
+    const saved = await (await api('/scenarios', { method: 'POST', body: { name: 'Path A', description: '  Pay cards first  ' }, cookie: alice })).json();
+    expect(saved.description).toBe('Pay cards first');
+    const renamed = await (await api(`/scenarios/${saved.id}`, { method: 'PUT', body: { description: 'Cards, then loans' }, cookie: alice })).json();
+    expect(renamed).toMatchObject({ name: 'Path A', description: 'Cards, then loans' });
+
+    const before = (await (await api('/scenarios', { cookie: alice })).json()).length;
+    const restored = await (await api(`/scenarios/${saved.id}/restore`, { method: 'POST', cookie: alice })).json();
+    expect(restored.backup.name).toBe('Before loading “Path A”');
+    const after = await (await api('/scenarios', { cookie: alice })).json();
+    expect(after).toHaveLength(before + 1);
+    expect(after.find((s) => s.id === restored.backup.id).snapshot.expenses.length).toBeGreaterThan(0);
   });
 
   it('gives each user their own primary account', async () => {

@@ -85,16 +85,19 @@ export default function Toolbar({ scenarios, compareId, onSave, onRestore, onDel
       </div>
 
       {scenarios.length > 0 && (
-        <div className="flex basis-full flex-wrap gap-2">
+        <ul className="flex basis-full flex-col gap-1.5">
           {scenarios.map((s) => (
-            <div
+            <li
               key={s.id}
-              className="flex items-center gap-1.5 rounded-control border border-border bg-bg px-2 py-1 text-[12.5px]"
+              className="flex items-start gap-2 rounded-control border border-border bg-bg px-2.5 py-1.5 text-[12.5px]"
             >
-              <span className="font-medium">{s.name}</span>
+              <div className="min-w-0 flex-1">
+                <div className="font-medium">{s.name}</div>
+                {s.description && <p className="mt-0.5 whitespace-pre-line text-[12px] text-muted">{s.description}</p>}
+              </div>
               <ConfirmButton
                 onConfirm={() => onRestore(s.id)}
-                title={`Replace all current data with "${s.name}"`}
+                title={`Replace the current plan with "${s.name}" (the current plan is saved first)`}
                 confirmLabel="Load?"
                 tone="primary"
               >
@@ -103,9 +106,9 @@ export default function Toolbar({ scenarios, compareId, onSave, onRestore, onDel
               <ConfirmButton onConfirm={() => onDelete(s.id)} title={`Delete scenario "${s.name}"`}>
                 <X size={14} strokeWidth={2.2} aria-hidden="true" />
               </ConfirmButton>
-            </div>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </Panel>
   );

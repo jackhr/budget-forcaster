@@ -19,6 +19,7 @@ import AccountSettings from './components/AccountSettings';
 import Goals, { type GoalInput } from './components/Goals';
 import { BucketsPanel, BudgetsPanel } from './components/Budgets';
 import { buildBucketPlan } from './lib/buckets';
+import { parseSnapshot, type Snapshot } from './lib/scenario';
 import AppShell from './components/AppShell';
 import { DEFAULT_HOME_LAYOUT, resolveHomeLayout, type HomeLayout } from './lib/homeLayout';
 import {
@@ -47,14 +48,6 @@ type BreakdownSection = 'account' | 'income' | 'expense' | 'debt';
 function reorderBy<T extends { id: number }>(arr: T[], ids: number[]): T[] {
   const pos = new Map(ids.map((id, i) => [id, i]));
   return [...arr].sort((a, b) => (pos.get(a.id) ?? 0) - (pos.get(b.id) ?? 0));
-}
-
-interface Snapshot {
-  income_sources?: IncomeSource[];
-  expenses?: Expense[];
-  debts?: Debt[];
-  accounts?: Account[];
-  app_settings?: { key: string; value: string }[];
 }
 
 function scenarioSeries(snap: Snapshot, months: number) {
@@ -339,7 +332,7 @@ export default function App() {
 
   // Compare overlay from a saved scenario.
   const compareScenario = scenarios.find((s) => s.id === compareId) ?? null;
-  const compareSeries = compareScenario ? scenarioSeries(compareScenario.snapshot as Snapshot, months) : null;
+  const compareSeries = compareScenario ? scenarioSeries(parseSnapshot(compareScenario.snapshot), months) : null;
   const visible = <T,>(values: T[]) => values.slice(startMonth, months);
   const visibleBreakdown: Breakdown = {
     labels: visible(breakdown.labels),
@@ -570,9 +563,9 @@ export default function App() {
     toast.success(`Saved scenario "${name}"`);
   }, 'Could not save scenario');
   const restoreScenario = (id: number) => guard(async () => {
-    await scenariosApi.restore(id);
+    const { backup } = await scenariosApi.restore(id);
     await load();
-    toast.success('Scenario loaded');
+    toast.success(backup ? `Scenario loaded. Your previous plan was saved as "${backup.name}".` : 'Scenario loaded');
   }, 'Could not load scenario');
   const deleteScenario = (id: number) => guard(async () => {
     await scenariosApi.delete(id);

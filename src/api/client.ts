@@ -116,16 +116,21 @@ export const groupsApi = {
 export interface Scenario {
   id: number;
   name: string;
+  /** What the scenario is for, in a sentence or a few lines. */
+  description?: string | null;
   snapshot: unknown;
   created_at: string;
 }
 
 export const scenariosApi = {
   getAll: () => req<Scenario[]>('/scenarios'),
-  save: (name: string) =>
-    req<Scenario>('/scenarios', { method: 'POST', body: JSON.stringify({ name }) }),
+  save: (name: string, description?: string) =>
+    req<Scenario>('/scenarios', { method: 'POST', body: JSON.stringify({ name, description }) }),
+  update: (id: number, data: { name?: string; description?: string | null }) =>
+    req<Scenario>(`/scenarios/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  /** Loads a scenario over the plan; the plan as it stood comes back as `backup`. */
   restore: (id: number) =>
-    req<{ ok: boolean }>(`/scenarios/${id}/restore`, { method: 'POST' }),
+    req<{ ok: boolean; backup?: Scenario }>(`/scenarios/${id}/restore`, { method: 'POST' }),
   delete: (id: number) => req<void>(`/scenarios/${id}`, { method: 'DELETE' }),
 };
 
