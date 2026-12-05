@@ -58,24 +58,46 @@ function replacedAccountIds(db, userId) {
   )).map((a) => a.account_id));
 }
 
-// Linking the same login twice creates a second Plaid Item whose accounts carry new
-// account_ids, so the cache would hold every account twice. Plaid gives no shared id
-// across Items; an account at the same institution with the same mask, type and
-// subtype is the same account. Returns the existing Item's row id when any of the
-// new Item's accounts is already linked through another Item, else null.
+// Plaid gives no shared id across Items: relinking a login yields new account_ids for
+// the same accounts. An account at the same institution with the same mask, type and
+// subtype is the same account.
+const sameAccount = (a, b) => a.type === b.type && (a.subtype ?? null) === (b.subtype ?? null)
+  && (a.mask ? a.mask === b.mask : !b.mask && a.name === b.name);
+
+// Linking the same login again creates a second Item that would cache every account
+// twice. Returns null when the new Item overlaps no other Item, else
+// { itemRowId, itemId, coversAll, accountMap }: the overlapped Item, whether the new
+// Item shares every one of its accounts (so it can replace it outright: someone
+// relinked to add a card or fix a broken login), and old→new account_id pairs.
 function findDuplicateItem(db, userId, institutionName, newItemId, newAccounts) {
   if (!institutionName) return null;
   const existing = db.prepare(
-    `SELECT a.mask, a.type, a.subtype, a.name, i.id AS item_row_id
+    `SELECT a.account_id, a.mask, a.type, a.subtype, a.name, i.id AS item_row_id, i.item_id
        FROM plaid_accounts a JOIN plaid_items i ON i.item_id = a.item_id AND i.user_id = a.user_id
       WHERE a.user_id = ? AND i.institution_name = ? AND a.item_id != ?`
   ).all(userId, institutionName, newItemId);
-  for (const acct of newAccounts) {
-    const hit = existing.find((e) => e.type === acct.type && (e.subtype ?? null) === (acct.subtype ?? null)
-      && (acct.mask ? e.mask === acct.mask : !e.mask && e.name === acct.name));
-    if (hit) return hit.item_row_id;
+  const hit = existing.find((e) => newAccounts.some((n) => sameAccount(n, e)));
+  if (!hit) return null;
+  const olds = existing.filter((e) => e.item_row_id === hit.item_row_id);
+  const accountMap = new Map();
+  for (const o of olds) {
+    const n = newAccounts.find((x) => sameAccount(x, o));
+    if (n) accountMap.set(o.account_id, n.account_id);
   }
-  return null;
+  return { itemRowId: hit.item_row_id, itemId: hit.item_id, coversAll: accountMap.size === olds.length, accountMap };
 }
 
-module.exports = { importName, baseName, reattachReplacedCards, replacedAccountIds, findDuplicateItem };
+// Swap a superseded Item for its replacement: imported rows follow their accounts to
+// the new account_ids, and the old Item's cache is dropped (the new Item syncs its
+// own transactions, so keeping the old ones would double them).
+function replaceItem(db, userId, dup) {
+  for (const table of ['accounts', 'debts']) {
+    const stmt = db.prepare(`UPDATE ${table} SET plaid_account_id = ? WHERE user_id = ? AND plaid_account_id = ?`);
+    for (const [oldId, newId] of dup.accountMap) stmt.run(newId, userId, oldId);
+  }
+  db.prepare('DELETE FROM plaid_transactions WHERE item_id = ? AND user_id = ?').run(dup.itemId, userId);
+  db.prepare('DELETE FROM plaid_accounts WHERE item_id = ? AND user_id = ?').run(dup.itemId, userId);
+  db.prepare('DELETE FROM plaid_items WHERE id = ? AND user_id = ?').run(dup.itemRowId, userId);
+}
+
+module.exports = { importName, baseName, reattachReplacedCards, replacedAccountIds, findDuplicateItem, replaceItem };

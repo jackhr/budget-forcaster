@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { usePlaidLink } from 'react-plaid-link';
-import { plaidApi, type PlaidAccount, type PlaidItem, type PlaidStatus } from '../api/client';
+import { ApiError, plaidApi, type PlaidAccount, type PlaidItem, type PlaidStatus } from '../api/client';
 import { formatMoney } from '../lib/format';
 import { useCollapsed } from '../lib/useCollapsed';
 import { useToast } from './Toast';
@@ -47,6 +47,7 @@ export default function PlaidConnect({ onImported }: Props) {
 
   const onSuccess = useCallback(async (publicToken: string) => {
     setBusy(true);
+    let reopen: PlaidItem | undefined;
     try {
       if (liabilitiesItemId) {
         const item = status?.items.find((i) => i.item_id === liabilitiesItemId);
@@ -58,16 +59,30 @@ export default function PlaidConnect({ onImported }: Props) {
         await refreshAccounts();
       } else {
         const r = await plaidApi.exchange(publicToken);
-        toast.success(`Linked ${r.institution_name ?? 'bank'}`);
+        toast.success(r.replaced
+          ? `Relinked ${r.institution_name ?? 'bank'} — it replaces the old connection, and imported accounts carried over`
+          : `Linked ${r.institution_name ?? 'bank'}`);
+        if (r.replaced) onImported();
       }
       await refreshStatus();
     } catch (e) {
-      toast.error(`Link failed: ${e instanceof Error ? e.message : 'error'}`);
+      // Some of this login's accounts are already linked under another connection:
+      // open that connection's account picker so the new ones can be added there.
+      const dupId = e instanceof ApiError ? Number(e.body.duplicate_of) : NaN;
+      const dupItem = Number.isFinite(dupId) ? status?.items.find((i) => i.id === dupId) : undefined;
+      if (dupItem) {
+        toast.error(e instanceof Error ? e.message : 'Already linked');
+        reopen = dupItem;
+      } else {
+        toast.error(`Link failed: ${e instanceof Error ? e.message : 'error'}`);
+      }
     } finally {
       setBusy(false);
       setLinkToken(null);
       setLiabilitiesItemId(null);
     }
+    // After the reset above, so it doesn't clear the token this opens.
+    if (reopen) void enableLiabilities(reopen);
   }, [liabilitiesItemId, status, onImported, refreshAccounts, refreshStatus, toast]);
 
   const onExit = useCallback(() => {

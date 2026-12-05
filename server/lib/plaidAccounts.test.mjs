@@ -73,7 +73,7 @@ describe('findDuplicateItem', () => {
   const card = (mask) => ({ account_id: 'new', name: 'CREDIT CARD', mask, type: 'credit', subtype: 'credit card' });
 
   it('flags a relinked login whose card is already linked', () => {
-    expect(findDuplicateItem(d, USER, 'Big Bank', 'chase-2', [card('4013')])).toBe(8);
+    expect(findDuplicateItem(d, USER, 'Big Bank', 'chase-2', [card('4013')])?.itemRowId).toBe(8);
   });
   it('allows a second login at the same bank with different accounts', () => {
     expect(findDuplicateItem(d, USER, 'Big Bank', 'chase-2', [card('5555')])).toBeNull();
@@ -84,5 +84,39 @@ describe('findDuplicateItem', () => {
   });
   it('does not match the Item against itself', () => {
     expect(findDuplicateItem(d, USER, 'Big Bank', 'chase-1', [card('4013')])).toBeNull();
+  });
+});
+
+describe('findDuplicateItem coverage and replaceItem', () => {
+  const { findDuplicateItem, replaceItem } = require('./plaidAccounts');
+  let d;
+  beforeEach(() => {
+    d = new Database(':memory:');
+    d.exec(`
+      CREATE TABLE plaid_items (id INTEGER PRIMARY KEY, user_id INTEGER, item_id TEXT, institution_name TEXT);
+      CREATE TABLE plaid_accounts (account_id TEXT PRIMARY KEY, user_id INTEGER, item_id TEXT, name TEXT, mask TEXT, type TEXT, subtype TEXT);
+      CREATE TABLE plaid_transactions (transaction_id TEXT PRIMARY KEY, user_id INTEGER, item_id TEXT);
+      CREATE TABLE accounts (id INTEGER PRIMARY KEY, user_id INTEGER, name TEXT, plaid_account_id TEXT);
+      CREATE TABLE debts (id INTEGER PRIMARY KEY, user_id INTEGER, name TEXT, plaid_account_id TEXT);
+      INSERT INTO plaid_items VALUES (4, ${USER}, 'td-old', 'Bank');
+      INSERT INTO plaid_accounts VALUES ('chk-old', ${USER}, 'td-old', 'CHECKING', '1555', 'depository', 'checking');
+      INSERT INTO plaid_transactions VALUES ('t1', ${USER}, 'td-old');
+      INSERT INTO accounts VALUES (1, ${USER}, 'Checking ••1555', 'chk-old');
+    `);
+  });
+  const chk = { account_id: 'chk-new', name: 'CHECKING', mask: '1555', type: 'depository', subtype: 'checking' };
+  const cc = { account_id: 'cc-new', name: 'CREDITCARD', mask: '8324', type: 'credit', subtype: 'credit card' };
+
+  it('a relink that adds a card covers the old login and replaces it', () => {
+    const dup = findDuplicateItem(d, USER, 'Bank', 'td-new', [chk, cc]);
+    expect(dup.coversAll).toBe(true);
+    replaceItem(d, USER, dup);
+    expect(d.prepare('SELECT plaid_account_id FROM accounts WHERE id = 1').get().plaid_account_id).toBe('chk-new');
+    expect(d.prepare('SELECT count(*) n FROM plaid_items').get().n).toBe(0);
+    expect(d.prepare('SELECT count(*) n FROM plaid_transactions').get().n).toBe(0);
+  });
+  it('a relink missing some of the old accounts does not cover it', () => {
+    d.exec(`INSERT INTO plaid_accounts VALUES ('sav-old', ${USER}, 'td-old', 'SAVINGS', '9999', 'depository', 'savings')`);
+    expect(findDuplicateItem(d, USER, 'Bank', 'td-new', [chk, cc]).coversAll).toBe(false);
   });
 });

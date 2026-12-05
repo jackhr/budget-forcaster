@@ -3,6 +3,18 @@ import type { Account, AuthUser, Bucket, BudgetCategory, Debt, Expense, Goal, Gr
 const BASE = '/api';
 
 /** Thrown when the server rejects the session, so callers can send the user back to sign-in. */
+/** A non-2xx response; `body` is the parsed JSON error payload, for callers that branch on it. */
+export class ApiError extends Error {
+  status: number;
+  body: Record<string, unknown>;
+  constructor(message: string, status: number, body: unknown) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.body = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  }
+}
+
 export class UnauthorizedError extends Error {
   constructor() {
     super('Your session has expired. Please sign in again.');
@@ -31,7 +43,7 @@ async function req<T>(path: string, options?: RequestInit): Promise<T> {
   }
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error((err as { error?: string }).error ?? `HTTP ${res.status}`);
+    throw new ApiError((err as { error?: string }).error ?? `HTTP ${res.status}`, res.status, err);
   }
   if (res.status === 204) return undefined as T;
   return res.json();
@@ -231,7 +243,7 @@ export const plaidApi = {
   createLiabilitiesLinkToken: (id: number) =>
     req<{ link_token: string }>(`/plaid/items/${id}/liabilities_link_token`, { method: 'POST' }),
   exchange: (publicToken: string) =>
-    req<{ ok: boolean; item_id: string; institution_name: string | null }>('/plaid/exchange_public_token', {
+    req<{ ok: boolean; item_id: string; institution_name: string | null; replaced?: boolean }>('/plaid/exchange_public_token', {
       method: 'POST', body: JSON.stringify({ public_token: publicToken }),
     }),
   accounts: () => req<PlaidAccount[]>('/plaid/accounts'),

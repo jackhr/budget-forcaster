@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const db = require('../db/database');
 const { getClient, isConfigured, PLAID_ENV } = require('../lib/plaid');
-const { importName, reattachReplacedCards, replacedAccountIds, findDuplicateItem } = require('../lib/plaidAccounts');
+const { importName, reattachReplacedCards, replacedAccountIds, findDuplicateItem, replaceItem } = require('../lib/plaidAccounts');
 const { encrypt, decrypt } = require('../lib/secrets');
 
 function requireClient(res) {
@@ -64,28 +64,39 @@ router.post('/exchange_public_token', async (req, res) => {
       }
     } catch { /* institution lookup is best-effort */ }
 
-    // Refuse a login that's already linked: keeping it would cache every account twice.
-    // The new Item is removed at Plaid so it isn't billed or left dangling; adding a
-    // card to an existing login goes through that Item's "Update accounts" instead.
+    // A login that's already linked would cache every account twice. If the new Item
+    // shares all of the old one's accounts (relinked to add a card, or to fix a broken
+    // login), it replaces the old Item. If it only shares some, it's refused and removed
+    // at Plaid, and the client opens the old Item's account picker instead.
     let newAccounts = [];
     try {
       newAccounts = (await client.accountsGet({ access_token })).data.accounts;
     } catch { /* if accounts can't be read, fall through and keep the Item */ }
-    const duplicateOf = findDuplicateItem(db, req.user.id, institution_name, item_id, newAccounts);
-    if (duplicateOf) {
+    const dup = findDuplicateItem(db, req.user.id, institution_name, item_id, newAccounts);
+    if (dup && !dup.coversAll) {
       try { await client.itemRemove({ access_token }); } catch { /* best effort */ }
       return res.status(409).json({
-        error: `${institution_name} is already linked. Use "Update accounts" on it to add or reconnect accounts.`,
-        duplicate_of: duplicateOf,
+        error: `${institution_name} is already linked with accounts this login didn't include. Opening it so you can add accounts there.`,
+        duplicate_of: dup.itemRowId,
       });
     }
 
-    db.prepare(
-      `INSERT INTO plaid_items (user_id, item_id, access_token, institution_name) VALUES (?, ?, ?, ?)
-       ON CONFLICT(item_id) DO UPDATE SET access_token = excluded.access_token, institution_name = excluded.institution_name`
-    ).run(req.user.id, item_id, encrypt(access_token), institution_name);
+    let oldToken = null;
+    db.transaction(() => {
+      db.prepare(
+        `INSERT INTO plaid_items (user_id, item_id, access_token, institution_name) VALUES (?, ?, ?, ?)
+         ON CONFLICT(item_id) DO UPDATE SET access_token = excluded.access_token, institution_name = excluded.institution_name`
+      ).run(req.user.id, item_id, encrypt(access_token), institution_name);
+      if (dup) {
+        oldToken = db.prepare('SELECT access_token FROM plaid_items WHERE id = ? AND user_id = ?').get(dup.itemRowId, req.user.id)?.access_token;
+        replaceItem(db, req.user.id, dup);
+      }
+    })();
+    if (oldToken) {
+      try { await client.itemRemove({ access_token: decrypt(oldToken) }); } catch { /* best effort */ }
+    }
 
-    res.json({ ok: true, item_id, institution_name });
+    res.json({ ok: true, item_id, institution_name, replaced: !!dup });
   } catch (e) {
     res.status(502).json({ error: plaidError(e) });
   }
