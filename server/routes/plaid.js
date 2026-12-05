@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const db = require('../db/database');
 const { getClient, isConfigured, PLAID_ENV } = require('../lib/plaid');
-const { importName, reattachReplacedCards, replacedAccountIds, findDuplicateItem, replaceItem } = require('../lib/plaidAccounts');
+const { importName, reattachReplacedCards, replacedAccountIds, findDuplicateItem, replaceItem, dropRetiredDuplicates } = require('../lib/plaidAccounts');
 const { encrypt, decrypt } = require('../lib/secrets');
 
 function requireClient(res) {
@@ -371,6 +371,7 @@ async function runAccountsRefresh(client, itemId, forceLiabilities, userId) {
         }
       });
       apply();
+      dropRetiredDuplicates(db, item.user_id, item.item_id);
       db.prepare("UPDATE plaid_items SET accounts_synced_at = datetime('now') WHERE id = ?").run(item.id);
     }
   } catch (e) {
@@ -472,6 +473,7 @@ async function syncItem(client, item) {
     if (!data.has_more) break;
   }
   db.prepare("UPDATE plaid_items SET cursor = ?, transactions_synced_at = datetime('now') WHERE id = ?").run(cursor, item.id);
+  dropRetiredDuplicates(db, item.user_id, item.item_id);
   return totals;
 }
 

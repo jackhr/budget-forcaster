@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 const require = createRequire(import.meta.url);
 const Database = require('better-sqlite3');
-const { reattachReplacedCards, replacedAccountIds, baseName } = require('./plaidAccounts');
+const { reattachReplacedCards, replacedAccountIds, baseName, dropRetiredDuplicates } = require('./plaidAccounts');
 
 // Every row belongs to one tenant; the helpers are user-scoped.
 const USER = 1;
@@ -118,5 +118,34 @@ describe('findDuplicateItem coverage and replaceItem', () => {
   it('a relink missing some of the old accounts does not cover it', () => {
     d.exec(`INSERT INTO plaid_accounts VALUES ('sav-old', ${USER}, 'td-old', 'SAVINGS', '9999', 'depository', 'savings')`);
     expect(findDuplicateItem(d, USER, 'Bank', 'td-new', [chk, cc]).coversAll).toBe(false);
+  });
+});
+
+describe('dropRetiredDuplicates', () => {
+  beforeEach(() => {
+    db.exec(`CREATE TABLE plaid_transactions (transaction_id TEXT PRIMARY KEY, user_id INTEGER, item_id TEXT, account_id TEXT, date TEXT, name TEXT, amount REAL)`);
+  });
+  const txn = (id, account, date, name, amount, user = USER, item = 'bank') =>
+    db.prepare('INSERT INTO plaid_transactions VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, user, item, account, date, name, amount);
+  const ids = () => db.prepare('SELECT transaction_id FROM plaid_transactions ORDER BY transaction_id').all().map((r) => r.transaction_id);
+
+  it("deletes a retired card's transaction only when the current card has its twin", () => {
+    addAccount('new', '2222', 100);
+    txn('n1', 'new', '2026-03-13', 'INTEREST', 36.1);
+    txn('o1', 'old', '2026-03-13', 'INTEREST', 36.1); // twin on the current card
+    txn('o2', 'old', '2026-02-01', 'GROCER', 20); // only record of this purchase
+    expect(dropRetiredDuplicates(db, USER, 'bank')).toBe(1);
+    expect(ids()).toEqual(['n1', 'o2']);
+  });
+
+  it('leaves twins on two current accounts, other items, and other users alone', () => {
+    addAccount('a', '1111', 1);
+    addAccount('b', '2222', 1);
+    txn('a1', 'a', '2026-03-13', 'X', 5);
+    txn('b1', 'b', '2026-03-13', 'X', 5);
+    txn('z1', 'gone', '2026-03-13', 'X', 5, USER, 'other-item');
+    txn('u1', 'gone', '2026-03-13', 'X', 5, 2);
+    expect(dropRetiredDuplicates(db, USER, 'bank')).toBe(0);
+    expect(ids()).toEqual(['a1', 'b1', 'u1', 'z1']);
   });
 });

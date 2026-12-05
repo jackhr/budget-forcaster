@@ -100,4 +100,23 @@ function replaceItem(db, userId, dup) {
   db.prepare('DELETE FROM plaid_items WHERE id = ? AND user_id = ?').run(dup.itemRowId, userId);
 }
 
-module.exports = { importName, baseName, reattachReplacedCards, replacedAccountIds, findDuplicateItem, replaceItem };
+// When a card is reissued, Plaid drops the old account but its transactions stay in
+// the cache, and the new account's history often repeats them, so the same purchase
+// shows twice. Delete a retired account's transaction only when an identical one
+// (date, amount, name) sits on a current account of the same Item; anything with no
+// twin is the only record of that spending and stays. Returns rows deleted.
+function dropRetiredDuplicates(db, userId, itemId) {
+  return db.prepare(
+    `DELETE FROM plaid_transactions
+      WHERE user_id = ? AND item_id = ?
+        AND account_id NOT IN (SELECT account_id FROM plaid_accounts WHERE user_id = ? AND item_id = ?)
+        AND EXISTS (
+          SELECT 1 FROM plaid_transactions t2
+            JOIN plaid_accounts a ON a.account_id = t2.account_id AND a.user_id = t2.user_id
+           WHERE t2.user_id = plaid_transactions.user_id AND t2.item_id = plaid_transactions.item_id
+             AND t2.date = plaid_transactions.date AND t2.amount = plaid_transactions.amount
+             AND t2.name = plaid_transactions.name)`
+  ).run(userId, itemId, userId, itemId).changes;
+}
+
+module.exports = { importName, baseName, reattachReplacedCards, replacedAccountIds, findDuplicateItem, replaceItem, dropRetiredDuplicates };
