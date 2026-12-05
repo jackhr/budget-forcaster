@@ -141,4 +141,18 @@ function removeFundingAllocations(db, table, sourceType, sourceId, userId) {
 
 const ORDER_BY = 'ORDER BY COALESCE(sort_order, 1000000000), id';
 
-module.exports = { exportData, importData, reorder, removeFundingAllocations, ORDER_BY, TABLES };
+// A comparable form of a snapshot: timestamps drop out (an import rewrites them)
+// and rows sort by content, so two snapshots of the same plan compare equal.
+function planFingerprint(snapshot) {
+  const out = {};
+  for (const t of TABLES) {
+    const rows = (snapshot?.[t] ?? []).map((row) => {
+      const { updated_at, created_at, user_id, ...rest } = row;
+      return JSON.stringify(Object.keys(rest).sort().map((k) => [k, rest[k]]));
+    });
+    out[t] = rows.sort();
+  }
+  return JSON.stringify(out);
+}
+
+module.exports = { exportData, importData, planFingerprint, reorder, removeFundingAllocations, ORDER_BY, TABLES };

@@ -132,6 +132,8 @@ export interface Scenario {
   description?: string | null;
   snapshot: unknown;
   created_at: string;
+  /** When this scenario was last loaded over the plan (UTC, SQLite datetime). */
+  loaded_at?: string | null;
 }
 
 export const scenariosApi = {
@@ -140,9 +142,10 @@ export const scenariosApi = {
     req<Scenario>('/scenarios', { method: 'POST', body: JSON.stringify({ name, description }) }),
   update: (id: number, data: { name?: string; description?: string | null }) =>
     req<Scenario>(`/scenarios/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-  /** Loads a scenario over the plan; the plan as it stood comes back as `backup`. */
+  /** Loads a scenario over the plan. The plan as it stood comes back as `backup`, or as
+   *  `saved_as` when a scenario already held it; `unchanged` when it already matched. */
   restore: (id: number) =>
-    req<{ ok: boolean; backup?: Scenario }>(`/scenarios/${id}/restore`, { method: 'POST' }),
+    req<{ ok: boolean; backup?: Scenario; saved_as?: { id: number; name: string }; unchanged?: boolean }>(`/scenarios/${id}/restore`, { method: 'POST' }),
   delete: (id: number) => req<void>(`/scenarios/${id}`, { method: 'DELETE' }),
 };
 

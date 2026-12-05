@@ -344,12 +344,27 @@ describe('tenant isolation', () => {
     const renamed = await (await api(`/scenarios/${saved.id}`, { method: 'PUT', body: { description: 'Cards, then loans' }, cookie: alice })).json();
     expect(renamed).toMatchObject({ name: 'Path A', description: 'Cards, then loans' });
 
+    // Change the plan so loading Path A replaces something worth keeping.
+    expect((await api('/expenses', { method: 'POST', body: { name: 'Gym', monthly_amount: 40, frequency: 'monthly', start_date: '2026-01-01' }, cookie: alice })).status).toBe(201);
     const before = (await (await api('/scenarios', { cookie: alice })).json()).length;
     const restored = await (await api(`/scenarios/${saved.id}/restore`, { method: 'POST', cookie: alice })).json();
     expect(restored.backup.name).toBe('Before loading “Path A”');
-    const after = await (await api('/scenarios', { cookie: alice })).json();
+    let after = await (await api('/scenarios', { cookie: alice })).json();
     expect(after).toHaveLength(before + 1);
-    expect(after.find((s) => s.id === restored.backup.id).snapshot.expenses.length).toBeGreaterThan(0);
+    expect(after.find((s) => s.id === restored.backup.id).snapshot.expenses.map((e) => e.name)).toContain('Gym');
+    expect(after.find((s) => s.id === saved.id).loaded_at).toBeTruthy();
+
+    // Loading it again changes nothing and saves nothing.
+    const again = await (await api(`/scenarios/${saved.id}/restore`, { method: 'POST', cookie: alice })).json();
+    expect(again).toMatchObject({ ok: true, unchanged: true });
+
+    // Going back to the backup, then to Path A, reuses the saved copies.
+    const back = await (await api(`/scenarios/${restored.backup.id}/restore`, { method: 'POST', cookie: alice })).json();
+    expect(back.saved_as.id).toBe(saved.id);
+    const forth = await (await api(`/scenarios/${saved.id}/restore`, { method: 'POST', cookie: alice })).json();
+    expect(forth.saved_as.id).toBe(restored.backup.id);
+    after = await (await api('/scenarios', { cookie: alice })).json();
+    expect(after).toHaveLength(before + 1);
   });
 
   it('gives each user their own primary account', async () => {

@@ -563,9 +563,12 @@ export default function App() {
     toast.success(`Saved scenario "${name}"`);
   }, 'Could not save scenario');
   const restoreScenario = (id: number) => guard(async () => {
-    const { backup } = await scenariosApi.restore(id);
+    const { backup, saved_as, unchanged } = await scenariosApi.restore(id);
     await load();
-    toast.success(backup ? `Scenario loaded. Your previous plan was saved as "${backup.name}".` : 'Scenario loaded');
+    toast.success(unchanged ? 'Your plan already matches this scenario. Nothing changed.'
+      : backup ? `Scenario loaded. Your previous plan was saved as "${backup.name}".`
+      : saved_as ? `Scenario loaded. Your previous plan was already saved as "${saved_as.name}".`
+      : 'Scenario loaded');
   }, 'Could not load scenario');
   const deleteScenario = (id: number) => guard(async () => {
     await scenariosApi.delete(id);

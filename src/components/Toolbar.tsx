@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import type { Scenario } from '../api/client';
 import ConfirmButton from './ConfirmButton';
 import { Download, Save, Upload, X } from 'lucide-react';
-import { Button, IconButton, Panel } from '../ui';
+import { Button, IconButton, Panel, Pill } from '../ui';
 
 interface Props {
   scenarios: Scenario[];
@@ -16,6 +16,10 @@ interface Props {
 }
 
 export default function Toolbar({ scenarios, compareId, onSave, onRestore, onDelete, onCompareChange, onExport, onImport }: Props) {
+  // The scenario most recently loaded over the plan, so a list of look-alike names
+  // still says which one the plan came from.
+  const lastLoadedId = scenarios.reduce<{ id: number; at: string } | null>(
+    (best, s) => (s.loaded_at && (!best || s.loaded_at > best.at) ? { id: s.id, at: s.loaded_at } : best), null)?.id ?? null;
   const [savingOpen, setSavingOpen] = useState(false);
   const [name, setName] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
@@ -92,7 +96,12 @@ export default function Toolbar({ scenarios, compareId, onSave, onRestore, onDel
               className="flex items-start gap-2 rounded-control border border-border bg-bg px-2.5 py-1.5 text-[12.5px]"
             >
               <div className="min-w-0 flex-1">
-                <div className="font-medium">{s.name}</div>
+                <div className="flex flex-wrap items-center gap-1.5 font-medium">
+                  {s.name}
+                  {s.id === lastLoadedId && (
+                    <Pill tone="primary" title={`Loaded ${s.loaded_at} UTC. Edits since then aren't in it.`}>Last loaded</Pill>
+                  )}
+                </div>
                 {s.description && <p className="mt-0.5 whitespace-pre-line text-[12px] text-muted">{s.description}</p>}
               </div>
               <ConfirmButton

@@ -212,6 +212,9 @@ for (const table of ['accounts', 'debts']) {
 if (!db.prepare('PRAGMA table_info(scenarios)').all().some((c) => c.name === 'description')) {
   db.exec('ALTER TABLE scenarios ADD COLUMN description TEXT');
 }
+if (!db.prepare('PRAGMA table_info(scenarios)').all().some((c) => c.name === 'loaded_at')) {
+  db.exec('ALTER TABLE scenarios ADD COLUMN loaded_at TEXT');
+}
 if (!db.prepare('PRAGMA table_info(goals)').all().some((c) => c.name === 'start_amount')) {
   db.exec('ALTER TABLE goals ADD COLUMN start_amount REAL');
 }
