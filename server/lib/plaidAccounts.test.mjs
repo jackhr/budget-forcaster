@@ -56,3 +56,33 @@ describe('reattachReplacedCards', () => {
     expect(baseName('Ash Citi')).toBe('Ash Citi');
   });
 });
+
+describe('findDuplicateItem', () => {
+  const { findDuplicateItem } = require('./plaidAccounts');
+  let d;
+  beforeEach(() => {
+    d = new Database(':memory:');
+    d.exec(`
+      CREATE TABLE plaid_items (id INTEGER PRIMARY KEY, user_id INTEGER, item_id TEXT, institution_name TEXT);
+      CREATE TABLE plaid_accounts (account_id TEXT PRIMARY KEY, user_id INTEGER, item_id TEXT, name TEXT, mask TEXT, type TEXT, subtype TEXT);
+      INSERT INTO plaid_items VALUES (8, ${USER}, 'chase-1', 'Big Bank'), (9, 2, 'chase-other-user', 'Big Bank');
+      INSERT INTO plaid_accounts VALUES ('a1', ${USER}, 'chase-1', 'CREDIT CARD', '4013', 'credit', 'credit card');
+      INSERT INTO plaid_accounts VALUES ('b1', 2, 'chase-other-user', 'CREDIT CARD', '7777', 'credit', 'credit card');
+    `);
+  });
+  const card = (mask) => ({ account_id: 'new', name: 'CREDIT CARD', mask, type: 'credit', subtype: 'credit card' });
+
+  it('flags a relinked login whose card is already linked', () => {
+    expect(findDuplicateItem(d, USER, 'Big Bank', 'chase-2', [card('4013')])).toBe(8);
+  });
+  it('allows a second login at the same bank with different accounts', () => {
+    expect(findDuplicateItem(d, USER, 'Big Bank', 'chase-2', [card('5555')])).toBeNull();
+  });
+  it('ignores another user\'s accounts and other institutions', () => {
+    expect(findDuplicateItem(d, USER, 'Big Bank', 'chase-2', [card('7777')])).toBeNull();
+    expect(findDuplicateItem(d, USER, 'Other Bank', 'chase-2', [card('4013')])).toBeNull();
+  });
+  it('does not match the Item against itself', () => {
+    expect(findDuplicateItem(d, USER, 'Big Bank', 'chase-1', [card('4013')])).toBeNull();
+  });
+});

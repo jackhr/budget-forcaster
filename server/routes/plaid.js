@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const db = require('../db/database');
 const { getClient, isConfigured, PLAID_ENV } = require('../lib/plaid');
-const { importName, reattachReplacedCards, replacedAccountIds } = require('../lib/plaidAccounts');
+const { importName, reattachReplacedCards, replacedAccountIds, findDuplicateItem } = require('../lib/plaidAccounts');
 const { encrypt, decrypt } = require('../lib/secrets');
 
 function requireClient(res) {
@@ -63,6 +63,22 @@ router.post('/exchange_public_token', async (req, res) => {
         institution_name = inst.data.institution.name;
       }
     } catch { /* institution lookup is best-effort */ }
+
+    // Refuse a login that's already linked: keeping it would cache every account twice.
+    // The new Item is removed at Plaid so it isn't billed or left dangling; adding a
+    // card to an existing login goes through that Item's "Update accounts" instead.
+    let newAccounts = [];
+    try {
+      newAccounts = (await client.accountsGet({ access_token })).data.accounts;
+    } catch { /* if accounts can't be read, fall through and keep the Item */ }
+    const duplicateOf = findDuplicateItem(db, req.user.id, institution_name, item_id, newAccounts);
+    if (duplicateOf) {
+      try { await client.itemRemove({ access_token }); } catch { /* best effort */ }
+      return res.status(409).json({
+        error: `${institution_name} is already linked. Use "Update accounts" on it to add or reconnect accounts.`,
+        duplicate_of: duplicateOf,
+      });
+    }
 
     db.prepare(
       `INSERT INTO plaid_items (user_id, item_id, access_token, institution_name) VALUES (?, ?, ?, ?)

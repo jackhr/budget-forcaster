@@ -58,4 +58,24 @@ function replacedAccountIds(db, userId) {
   )).map((a) => a.account_id));
 }
 
-module.exports = { importName, baseName, reattachReplacedCards, replacedAccountIds };
+// Linking the same login twice creates a second Plaid Item whose accounts carry new
+// account_ids, so the cache would hold every account twice. Plaid gives no shared id
+// across Items; an account at the same institution with the same mask, type and
+// subtype is the same account. Returns the existing Item's row id when any of the
+// new Item's accounts is already linked through another Item, else null.
+function findDuplicateItem(db, userId, institutionName, newItemId, newAccounts) {
+  if (!institutionName) return null;
+  const existing = db.prepare(
+    `SELECT a.mask, a.type, a.subtype, a.name, i.id AS item_row_id
+       FROM plaid_accounts a JOIN plaid_items i ON i.item_id = a.item_id AND i.user_id = a.user_id
+      WHERE a.user_id = ? AND i.institution_name = ? AND a.item_id != ?`
+  ).all(userId, institutionName, newItemId);
+  for (const acct of newAccounts) {
+    const hit = existing.find((e) => e.type === acct.type && (e.subtype ?? null) === (acct.subtype ?? null)
+      && (acct.mask ? e.mask === acct.mask : !e.mask && e.name === acct.name));
+    if (hit) return hit.item_row_id;
+  }
+  return null;
+}
+
+module.exports = { importName, baseName, reattachReplacedCards, replacedAccountIds, findDuplicateItem };
